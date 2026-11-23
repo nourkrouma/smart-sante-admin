@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { OrderList } from "@/components/orders/order-list";
 import { getOrdersCount, getOrdersPage } from "@/lib/orders";
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-query";
@@ -17,14 +17,24 @@ export function CommandesView() {
   const [orderFilter, setOrderFilter] = useState<OrderSortFilter>("latest");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  const loadPage = useCallback(async (cursorId: string | null, index: number) => {
+  const submissionSort = orderFilter === "oldest" ? "oldest" : "latest";
+  const requestId = useRef(0);
+
+  const loadPage = useCallback(async (
+    cursorId: string | null,
+    index: number,
+    sort: "latest" | "oldest",
+  ) => {
+    const request = ++requestId.current;
     setLoading(true);
     setError(null);
     try {
       const page = await getOrdersPage({
         cursorId,
         pageSize: DEFAULT_PAGE_SIZE,
+        sort,
       });
+      if (request !== requestId.current) return;
       setOrders(page.items);
       setHasMore(page.hasMore);
       setPageIndex(index);
@@ -37,6 +47,7 @@ export function CommandesView() {
         return next;
       });
     } catch (loadError) {
+      if (request !== requestId.current) return;
       setError(
         loadError instanceof Error
           ? loadError.message
@@ -45,7 +56,7 @@ export function CommandesView() {
       setOrders([]);
       setHasMore(false);
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }, []);
 
@@ -60,12 +71,12 @@ export function CommandesView() {
         if (!cancelled) setTotalCount(null);
       });
 
-    loadPage(null, 0);
+    void loadPage(null, 0, submissionSort);
 
     return () => {
       cancelled = true;
     };
-  }, [loadPage]);
+  }, [loadPage, submissionSort]);
 
   function handleOrderUpdated(orderId: string, status: OrderStatus) {
     setOrders((current) =>
@@ -81,14 +92,14 @@ export function CommandesView() {
 
   function handlePrev() {
     if (pageIndex <= 0 || loading) return;
-    void loadPage(cursorStack[pageIndex - 1] ?? null, pageIndex - 1);
+    void loadPage(cursorStack[pageIndex - 1] ?? null, pageIndex - 1, submissionSort);
   }
 
   function handleNext() {
     if (!hasMore || loading) return;
     const nextCursor = cursorStack[pageIndex + 1];
     if (nextCursor == null) return;
-    void loadPage(nextCursor, pageIndex + 1);
+    void loadPage(nextCursor, pageIndex + 1, submissionSort);
   }
 
   return (

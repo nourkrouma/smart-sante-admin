@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  documentId,
   getCountFromServer,
   getDoc,
   getDocs,
@@ -46,8 +45,35 @@ function parseNumber(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function timestampFromMillis(millis: number): string | null {
+  if (!Number.isFinite(millis)) return null;
+  const date = new Date(millis);
+  if (Number.isNaN(date.getTime())) return null;
+  const year = date.getUTCFullYear();
+  if (year < 2000 || year > 2100) return null;
+  return date.toISOString();
+}
+
+function parseFrenchDate(value: string): string | null {
+  const match = value
+    .trim()
+    .match(
+      /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/,
+    );
+  if (!match) return null;
+  const date = new Date(
+    Number(match[3]),
+    Number(match[2]) - 1,
+    Number(match[1]),
+    match[4] ? Number(match[4]) : 0,
+    match[5] ? Number(match[5]) : 0,
+    match[6] ? Number(match[6]) : 0,
+  );
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 function parseTimestamp(value: unknown): string | null {
-  if (!value) return null;
+  if (value == null || value === "") return null;
 
   if (value instanceof Timestamp) {
     return value.toDate().toISOString();
@@ -57,15 +83,33 @@ function parseTimestamp(value: unknown): string | null {
     return value.toISOString();
   }
 
+  if (typeof value === "number") {
+    const millis = Math.abs(value) >= 1e11 ? value : value * 1000;
+    return timestampFromMillis(millis);
+  }
+
   if (typeof value === "string") {
-    const date = new Date(value);
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const numeric = Number(trimmed);
+      const millis = Math.abs(numeric) >= 1e11 ? numeric : numeric * 1000;
+      return timestampFromMillis(millis);
+    }
+    const french = parseFrenchDate(trimmed);
+    if (french) return french;
+    const date = new Date(trimmed);
     return Number.isNaN(date.getTime()) ? null : date.toISOString();
   }
 
   if (typeof value === "object" && "seconds" in value) {
     const seconds = (value as { seconds: unknown }).seconds;
     if (typeof seconds === "number") {
-      return new Date(seconds * 1000).toISOString();
+      const nanos =
+        "nanoseconds" in value &&
+        typeof (value as { nanoseconds: unknown }).nanoseconds === "number"
+          ? (value as { nanoseconds: number }).nanoseconds
+          : 0;
+      return timestampFromMillis(seconds * 1000 + Math.floor(nanos / 1e6));
     }
   }
 
@@ -131,10 +175,75 @@ function mapFirestoreOrder(
   };
 }
 
+/** When the customer submitted the order. `date` is only a fallback. */
+export function orderSubmittedAt(order: Pick<Order, "createdAt" | "date">): string | null {
+  return order.createdAt ?? order.date;
+}
+
 function orderTime(order: Order): number {
-  const iso = order.date ?? order.createdAt;
+  const iso = orderSubmittedAt(order);
   if (!iso) return 0;
-  return new Date(iso).getTime();
+  const time = new Date(iso).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
+
+type SubmissionField = "createdAt" | "date";
+
+let resolvedSortField: SubmissionField | null = null;
+
+function encodeCursor(field: SubmissionField, value: unknown): string | null {
+  if (value instanceof Timestamp) {
+    return JSON.stringify({ field, kind: "ts", ms: value.toMillis() });
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return JSON.stringify({ field, kind: "ts", ms: value.getTime() });
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return JSON.stringify({ field, kind: "num", n: value });
+  }
+  if (typeof value === "string" && value.trim()) {
+    return JSON.stringify({ field, kind: "str", s: value });
+  }
+  if (value && typeof value === "object" && "seconds" in value) {
+    const seconds = (value as { seconds: unknown }).seconds;
+    if (typeof seconds !== "number") return null;
+    const nanos =
+      "nanoseconds" in value &&
+      typeof (value as { nanoseconds: unknown }).nanoseconds === "number"
+        ? (value as { nanoseconds: number }).nanoseconds
+        : 0;
+    return JSON.stringify({
+      field,
+      kind: "ts",
+      ms: seconds * 1000 + Math.floor(nanos / 1e6),
+    });
+  }
+  return null;
+}
+
+function decodeCursor(
+  cursorId: string | null | undefined,
+  field: SubmissionField,
+): unknown | undefined {
+  if (!cursorId) return undefined;
+  try {
+    const parsed = JSON.parse(cursorId) as {
+      field?: string;
+      kind?: string;
+      ms?: number;
+      n?: number;
+      s?: string;
+    };
+    if (parsed.field !== field) return undefined;
+    if (parsed.kind === "ts" && typeof parsed.ms === "number") {
+      return Timestamp.fromMillis(parsed.ms);
+    }
+    if (parsed.kind === "num" && typeof parsed.n === "number") return parsed.n;
+    if (parsed.kind === "str" && typeof parsed.s === "string") return parsed.s;
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 async function resolveOrdersCollection(
@@ -170,26 +279,43 @@ export async function getOrdersCount(
   return snapshot.data().count;
 }
 
+async function resolveSortField(
+  db: Firestore,
+  collectionName: OrderCollection,
+): Promise<SubmissionField> {
+  if (resolvedSortField) return resolvedSortField;
+
+  const withCreatedAt = await getDocs(
+    query(collection(db, collectionName), orderBy("createdAt"), limit(1)),
+  );
+  resolvedSortField = withCreatedAt.empty ? "date" : "createdAt";
+  return resolvedSortField;
+}
+
 export async function getOrdersPage(
   options: {
     cursorId?: string | null;
     pageSize?: number;
+    sort?: "latest" | "oldest";
   } = {},
   db: Firestore = getFirebaseDb(),
 ): Promise<CursorPage<Order>> {
   const pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
+  const direction = options.sort === "oldest" ? "asc" : "desc";
   const collectionName = await resolveOrdersCollection(db);
+  const sortField = await resolveSortField(db, collectionName);
+  const cursor = decodeCursor(options.cursorId, sortField);
   const snapshot = await getDocs(
-    options.cursorId
+    cursor === undefined
       ? query(
           collection(db, collectionName),
-          orderBy(documentId()),
-          startAfter(options.cursorId),
+          orderBy(sortField, direction),
           limit(pageFetchLimit(pageSize)),
         )
       : query(
           collection(db, collectionName),
-          orderBy(documentId()),
+          orderBy(sortField, direction),
+          startAfter(cursor),
           limit(pageFetchLimit(pageSize)),
         ),
   );
@@ -203,12 +329,18 @@ export async function getOrdersPage(
         collectionName,
       ),
     )
-    .sort((a, b) => orderTime(b) - orderTime(a));
+    .sort((a, b) => {
+      const diff = orderTime(a) - orderTime(b);
+      if (diff !== 0) return direction === "asc" ? diff : -diff;
+      return direction === "asc"
+        ? a.docId.localeCompare(b.docId)
+        : b.docId.localeCompare(a.docId);
+    });
 
   const last = pageDocs[pageDocs.length - 1];
   return {
     items,
-    nextCursorId: hasMore && last ? last.id : null,
+    nextCursorId: hasMore && last ? encodeCursor(sortField, last.get(sortField)) : null,
     hasMore,
   };
 }

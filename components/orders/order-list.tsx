@@ -14,6 +14,7 @@ import {
   formatDateTime,
   formatOptionalText,
   itemCount,
+  orderSubmittedAt,
 } from "@/lib/orders";
 import { OrderDetailPanel } from "@/components/orders/order-detail-panel";
 import { OrderStatusSelect } from "@/components/orders/order-status-select";
@@ -33,7 +34,7 @@ type OrderListProps = {
 };
 
 function getOrderTime(order: Order): number {
-  const iso = order.date ?? order.createdAt;
+  const iso = orderSubmittedAt(order);
   if (!iso) return 0;
   const time = new Date(iso).getTime();
   return Number.isFinite(time) ? time : 0;
@@ -250,7 +251,7 @@ export function OrderList({
                       </p>
                     </td>
                     <td className="px-5 py-4 whitespace-nowrap text-muted">
-                      {formatDateTime(order.date ?? order.createdAt)}
+                      {formatDateTime(orderSubmittedAt(order))}
                     </td>
                     <td className="px-5 py-4 tabular-nums text-muted">
                       {itemCount(order)}

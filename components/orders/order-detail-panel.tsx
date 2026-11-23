@@ -8,6 +8,7 @@ import {
   formatDateTime,
   formatOptionalText,
   itemCount,
+  orderSubmittedAt,
 } from "@/lib/orders";
 import { OrderThumb } from "@/components/orders/order-thumb";
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
@@ -101,7 +102,7 @@ export function OrderDetailPanel({
                   {order.id}
                 </p>
                 <p className="mt-1 text-sm text-muted">
-                  {formatDateTime(order.date ?? order.createdAt)}
+                  {formatDateTime(orderSubmittedAt(order))}
                 </p>
               </div>
               <OrderStatusBadge status={order.status} />
