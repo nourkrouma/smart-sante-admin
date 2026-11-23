@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { OrderList } from "@/components/orders/order-list";
 import { getOrdersCount, getOrdersPage } from "@/lib/orders";
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-query";
-import type { Order, OrderStatus } from "@/types/order";
+import type { Order, OrderSortFilter, OrderStatus } from "@/types/order";
 
 export function CommandesView() {
   const [orders, setOrders] = useState<Order[] | null>(null);
@@ -14,6 +14,8 @@ export function CommandesView() {
   const [pageIndex, setPageIndex] = useState(0);
   const [cursorStack, setCursorStack] = useState<(string | null)[]>([null]);
   const [hasMore, setHasMore] = useState(false);
+  const [orderFilter, setOrderFilter] = useState<OrderSortFilter>("latest");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
 
   const loadPage = useCallback(async (cursorId: string | null, index: number) => {
     setLoading(true);
@@ -116,6 +118,10 @@ export function CommandesView() {
           pageIndex={pageIndex}
           hasMore={hasMore}
           loading={loading}
+          orderFilter={orderFilter}
+          onOrderFilterChange={setOrderFilter}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
           onPrev={handlePrev}
           onNext={handleNext}
           onOrderUpdated={handleOrderUpdated}

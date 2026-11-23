@@ -36,6 +36,14 @@ function parseBoolean(value: unknown): boolean {
   return value === true;
 }
 
+function readContentRevision(value: unknown): number {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1
+    ? value
+    : 1;
+}
+
 function parseStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === "string");
@@ -124,6 +132,7 @@ function mapFirestoreSurvey(
     endsAt: parseTimestamp(data.endsAt),
     order: parseNumber(data.order),
     questions: sortSurveyQuestions(questions),
+    contentRevision: readContentRevision(data.contentRevision),
     stats,
     statsUpdatedAt: parseTimestamp(data.statsUpdatedAt),
     createdAt: parseTimestamp(data.createdAt),

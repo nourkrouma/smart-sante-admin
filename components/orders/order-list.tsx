@@ -3,8 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ListSearch } from "@/components/list-search";
-import type { Order, OrderStatus } from "@/types/order";
-import { orderStatusLabel } from "@/types/order";
+import type { Order, OrderSortFilter, OrderStatus } from "@/types/order";
+import {
+  ORDER_STATUSES,
+  ORDER_STATUS_LABELS,
+  orderStatusLabel,
+} from "@/types/order";
 import { formatPrice } from "@/lib/products";
 import {
   formatDateTime,
@@ -19,41 +23,109 @@ type OrderListProps = {
   pageIndex: number;
   hasMore: boolean;
   loading?: boolean;
+  orderFilter?: OrderSortFilter;
+  onOrderFilterChange?: (filter: OrderSortFilter) => void;
+  statusFilter?: string;
+  onStatusFilterChange?: (status: string) => void;
   onPrev: () => void;
   onNext: () => void;
   onOrderUpdated?: (orderId: string, status: OrderStatus) => void;
 };
+
+function getOrderTime(order: Order): number {
+  const iso = order.date ?? order.createdAt;
+  if (!iso) return 0;
+  const time = new Date(iso).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
 
 export function OrderList({
   orders,
   pageIndex,
   hasMore,
   loading = false,
+  orderFilter,
+  onOrderFilterChange,
+  statusFilter,
+  onStatusFilterChange,
   onPrev,
   onNext,
   onOrderUpdated,
 }: OrderListProps) {
   const [selected, setSelected] = useState<Order | null>(null);
   const [query, setQuery] = useState("");
+  const [internalOrderFilter, setInternalOrderFilter] =
+    useState<OrderSortFilter>("latest");
+  const [internalStatusFilter, setInternalStatusFilter] = useState("all");
+
+  const currentOrderFilter = orderFilter ?? internalOrderFilter;
+  const currentStatusFilter = statusFilter ?? internalStatusFilter;
+
+  function handleOrderFilterChange(next: OrderSortFilter) {
+    if (onOrderFilterChange) {
+      onOrderFilterChange(next);
+    } else {
+      setInternalOrderFilter(next);
+    }
+  }
+
+  function handleStatusFilterChange(next: string) {
+    if (onStatusFilterChange) {
+      onStatusFilterChange(next);
+    } else {
+      setInternalStatusFilter(next);
+    }
+  }
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return orders;
+    let result = orders;
 
-    return orders.filter((order) => {
-      const haystack = [
-        order.id,
-        order.fullName,
-        order.phone,
-        order.address,
-        order.status,
-        orderStatusLabel(order.status),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(needle);
+    if (needle) {
+      result = result.filter((order) => {
+        const haystack = [
+          order.id,
+          order.fullName,
+          order.phone,
+          order.address,
+          order.status,
+          orderStatusLabel(order.status),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(needle);
+      });
+    }
+
+    if (currentStatusFilter && currentStatusFilter !== "all") {
+      result = result.filter(
+        (order) =>
+          order.status.toLowerCase() === currentStatusFilter.toLowerCase(),
+      );
+    }
+
+    return [...result].sort((a, b) => {
+      switch (currentOrderFilter) {
+        case "oldest": {
+          const diff = getOrderTime(a) - getOrderTime(b);
+          return diff !== 0 ? diff : a.id.localeCompare(b.id);
+        }
+        case "total-desc": {
+          const diff = b.total - a.total;
+          return diff !== 0 ? diff : getOrderTime(b) - getOrderTime(a);
+        }
+        case "total-asc": {
+          const diff = a.total - b.total;
+          return diff !== 0 ? diff : getOrderTime(b) - getOrderTime(a);
+        }
+        case "latest":
+        default: {
+          const diff = getOrderTime(b) - getOrderTime(a);
+          return diff !== 0 ? diff : b.id.localeCompare(a.id);
+        }
+      }
     });
-  }, [orders, query]);
+  }, [orders, query, currentStatusFilter, currentOrderFilter]);
 
   useEffect(() => {
     if (!selected) return;
@@ -69,14 +141,54 @@ export function OrderList({
 
   return (
     <>
-      <div className="mb-4">
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
         <ListSearch
           label="Filtrer les commandes de la page"
           value={query}
           onChange={setQuery}
           placeholder="Filtrer la page (n°, nom, téléphone)…"
-          disabled={loading}
+          disabled={loading && orders.length === 0}
         />
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          <label className="block w-full sm:w-52">
+            <span className="sr-only">Trier les commandes</span>
+            <select
+              aria-label="Trier les commandes"
+              value={currentOrderFilter}
+              onChange={(event) =>
+                handleOrderFilterChange(
+                  event.target.value as OrderSortFilter,
+                )
+              }
+              disabled={loading && orders.length === 0}
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-60"
+            >
+              <option value="latest">Plus récentes (par défaut)</option>
+              <option value="oldest">Plus anciennes</option>
+              <option value="total-desc">Montant : décroissant</option>
+              <option value="total-asc">Montant : croissant</option>
+            </select>
+          </label>
+          <label className="block w-full sm:w-44">
+            <span className="sr-only">Filtrer par statut</span>
+            <select
+              aria-label="Filtrer par statut"
+              value={currentStatusFilter}
+              onChange={(event) =>
+                handleStatusFilterChange(event.target.value)
+              }
+              disabled={loading && orders.length === 0}
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-60"
+            >
+              <option value="all">Tous les statuts</option>
+              {ORDER_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {ORDER_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -167,7 +279,8 @@ export function OrderList({
           Page{" "}
           <span className="font-medium text-foreground">{pageIndex + 1}</span>
           {" · "}
-          <span className="font-medium text-foreground">{orders.length}</span>{" "}
+          <span className="font-medium text-foreground">{filtered.length}</span>
+          {filtered.length !== orders.length ? ` sur ${orders.length}` : ""}{" "}
           sur cette page
         </p>
 

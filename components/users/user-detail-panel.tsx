@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { Pencil, X } from "lucide-react";
+import { UserSurveyAnswers } from "@/components/users/user-survey-answers";
 import { formatDateTime } from "@/lib/orders";
 import { formatPoints, userDisplayName } from "@/lib/users";
 import type { AppUser } from "@/types/user";
@@ -71,7 +72,7 @@ export function UserDetailPanel({
         aria-label={
           user ? `Détails de ${userDisplayName(user)}` : "Détails de l’utilisateur"
         }
-        className={`fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col bg-surface shadow-xl transition-transform duration-300 ease-out ${
+        className={`fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col bg-surface shadow-xl transition-transform duration-300 ease-out ${
           open ? "translate-x-0" : "translate-x-full"
         }`}
       >
@@ -141,6 +142,8 @@ export function UserDetailPanel({
                   {formatDateTime(user.updatedAt)}
                 </DetailField>
               </div>
+
+              <UserSurveyAnswers userId={user.id} />
             </div>
 
             <div className="border-t border-border px-5 py-4">

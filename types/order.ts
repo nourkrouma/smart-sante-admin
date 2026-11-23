@@ -36,6 +36,22 @@ export function orderStatusLabel(status: string): string {
     : status.trim() || "—";
 }
 
+export const ORDER_SORT_OPTIONS = [
+  "latest",
+  "oldest",
+  "total-desc",
+  "total-asc",
+] as const;
+
+export type OrderSortFilter = (typeof ORDER_SORT_OPTIONS)[number];
+
+export const ORDER_SORT_LABELS: Record<OrderSortFilter, string> = {
+  latest: "Plus récentes",
+  oldest: "Plus anciennes",
+  "total-desc": "Montant décroissant",
+  "total-asc": "Montant croissant",
+};
+
 export type OrderCollection = "orders" | "commandes";
 
 export type Order = {

@@ -28,7 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const auth = getFirebaseAuth();
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      if (nextUser && !(await userHasAdminClaim(nextUser))) {
+      if (nextUser && !(await userHasAdminClaim(nextUser, true))) {
         await signOutAdmin();
         setUser(null);
         setReady(true);

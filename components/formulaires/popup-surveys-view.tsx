@@ -68,6 +68,7 @@ export function PopupSurveysView({
 }) {
   const [surveys, setSurveys] = useState<PopupSurvey[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reopenNotice, setReopenNotice] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<PopupSurvey | null>(null);
   const [deleting, setDeleting] = useState<PopupSurvey | null>(null);
@@ -128,10 +129,10 @@ export function PopupSurveysView({
                     ? {
                         ...survey,
                         createdAt: item.createdAt,
-                        // Preserve aggregates written by the app.
-                        stats: survey.stats ?? item.stats,
-                        statsUpdatedAt:
-                          survey.statsUpdatedAt ?? item.statsUpdatedAt,
+                        contentRevision:
+                          survey.contentRevision || item.contentRevision,
+                        stats: survey.stats,
+                        statsUpdatedAt: survey.statsUpdatedAt,
                       }
                     : item,
                 )
@@ -236,13 +237,25 @@ export function PopupSurveysView({
   function hideSurvey() {
     setOpenSurveyId(null);
     setDetailTab("questions");
+    setReopenNotice(null);
     onDetailOpenChange?.(false);
   }
 
   function showSurvey(id: string, tab: SurveyDetailTab) {
     setDetailTab(tab);
     setOpenSurveyId(id);
+    setReopenNotice(null);
     onDetailOpenChange?.(true);
+  }
+
+  function rememberQuestionSave(previous: PopupSurvey, saved: PopupSurvey) {
+    rememberSurvey(saved);
+    if (saved.contentRevision > previous.contentRevision) {
+      setError(null);
+      setReopenNotice(
+        "Les questions ont changé. Les utilisateurs qui avaient déjà répondu verront à nouveau l’enquête et pourront répondre.",
+      );
+    }
   }
 
   function openCreate() {
@@ -412,9 +425,20 @@ export function PopupSurveysView({
             {error}
           </p>
         ) : null}
+        {reopenNotice ? (
+          <p className="mb-4 text-sm text-foreground" role="status">
+            {reopenNotice}
+          </p>
+        ) : null}
 
         {detailTab === "questions" ? (
-          <QuestionsList
+          <>
+            <p className="mb-4 text-sm text-muted">
+              Modifier, ajouter ou retirer une question réaffiche l’enquête aux
+              utilisateurs qui avaient déjà répondu. Changer seulement l’ordre,
+              le titre de l’enquête ou le planning ne redemande pas de réponse.
+            </p>
+            <QuestionsList
             key={openSurvey.id}
             questions={openSurvey.questions}
             emptyLabel="Ajoutez la première question, puis publiez l’enquête."
@@ -446,7 +470,7 @@ export function PopupSurveysView({
                   )
                 : [...openSurvey.questions, question];
               const saved = await persistSurvey(openSurvey, nextQuestions);
-              rememberSurvey(saved);
+              rememberQuestionSave(openSurvey, saved);
               const savedQuestion =
                 saved.questions.find((item) => item.id === question.id) ??
                 question;
@@ -457,7 +481,7 @@ export function PopupSurveysView({
                 openSurvey,
                 openSurvey.questions.filter((item) => item.id !== id),
               );
-              rememberSurvey(saved);
+              rememberQuestionSave(openSurvey, saved);
             }}
             onReorder={async (next) => {
               const snapshot = openSurvey;
@@ -467,7 +491,7 @@ export function PopupSurveysView({
                   { ...snapshot, questions: next },
                   next,
                 );
-                rememberSurvey(saved);
+                rememberQuestionSave(snapshot, saved);
               } catch (reorderError) {
                 rememberSurvey(snapshot);
                 throw reorderError;
@@ -477,11 +501,13 @@ export function PopupSurveysView({
             onUpdated={() => {}}
             onDeleted={() => {}}
           />
+          </>
         ) : (
           <>
             {openSurvey.questions.length > 0 ? (
               <p className="mb-4 text-sm text-muted">
-                Totaux envoyés par l’application.
+                Totaux envoyés par l’application. Ils repartent de zéro quand
+                les questions changent.
               </p>
             ) : null}
             <ResponseStats

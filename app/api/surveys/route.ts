@@ -61,6 +61,8 @@ export async function POST(request: Request) {
         .set({
           id,
           ...surveyDocumentFields(normalized),
+          contentRevision: 1,
+          completionsStale: false,
           createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
@@ -75,6 +77,7 @@ export async function POST(request: Request) {
       survey: {
         id,
         ...normalized,
+        contentRevision: 1,
         stats: null,
         statsUpdatedAt: null,
         createdAt: now,

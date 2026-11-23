@@ -96,6 +96,26 @@ export function sortSurveyQuestions(
   );
 }
 
+/**
+ * Identity of what a respondent is asked.
+ * Question order is omitted: reordering the same questions does not
+ * invalidate answers. Wording, type, options, required, and the set of ids do.
+ */
+export function surveyQuestionsSignature(
+  questions: PopupSurveyQuestion[],
+): string {
+  const ordered = [...questions].sort((a, b) => a.id.localeCompare(b.id));
+  return JSON.stringify(
+    ordered.map((question) => ({
+      id: question.id,
+      title: question.title,
+      type: question.type,
+      options: question.options,
+      required: question.required,
+    })),
+  );
+}
+
 function normalizeStringArray(values: string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -146,6 +166,90 @@ function normalizeQuestion(
   };
 }
 
+export function normalizeSurveyQuestions(
+  questions: PopupSurveyQuestion[],
+): PopupSurveyQuestion[] {
+  if (questions.length > MAX_SURVEY_QUESTIONS) {
+    throw new Error(
+      `Une enquête peut contenir au plus ${MAX_SURVEY_QUESTIONS} questions`,
+    );
+  }
+
+  const normalized = sortSurveyQuestions(
+    questions.map((question, index) =>
+      normalizeQuestion(question, `${Date.now()}-${index}`),
+    ),
+  );
+
+  const ids = new Set<string>();
+  for (const question of normalized) {
+    if (ids.has(question.id)) {
+      throw new Error("Chaque question doit avoir un identifiant unique");
+    }
+    ids.add(question.id);
+  }
+
+  return normalized;
+}
+
+function coerceStoredQuestion(
+  value: unknown,
+  index: number,
+): PopupSurveyQuestion {
+  const data =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const options = Array.isArray(data.options)
+    ? data.options.filter((item): item is string => typeof item === "string")
+    : [];
+
+  return {
+    id:
+      typeof data.id === "string" && data.id.trim()
+        ? data.id
+        : `q-${index + 1}`,
+    title: typeof data.title === "string" ? data.title : "",
+    type:
+      typeof data.type === "string" && isOnboardingQuestionType(data.type)
+        ? data.type
+        : "text",
+    options,
+    order:
+      typeof data.order === "number" && Number.isFinite(data.order)
+        ? data.order
+        : index,
+    required: data.required === true,
+  };
+}
+
+/**
+ * True when the saved questionnaire differs from the next one.
+ * Schedule, title, and publish state are ignored.
+ * Unreadable stored questions count as a change so a later valid save
+ * does not keep treating an old completion as current.
+ */
+export function surveyQuestionsChanged(
+  storedQuestions: unknown,
+  nextQuestions: PopupSurveyQuestion[],
+): boolean {
+  if (!Array.isArray(storedQuestions)) {
+    return nextQuestions.length > 0;
+  }
+
+  try {
+    const previous = normalizeSurveyQuestions(
+      storedQuestions.map((item, index) => coerceStoredQuestion(item, index)),
+    );
+    return (
+      surveyQuestionsSignature(previous) !==
+      surveyQuestionsSignature(nextQuestions)
+    );
+  } catch {
+    return true;
+  }
+}
+
 export function normalizeSurveyInput(input: PopupSurveyInput): PopupSurveyInput {
   const title = input.title.trim();
   if (!title) {
@@ -177,25 +281,7 @@ export function normalizeSurveyInput(input: PopupSurveyInput): PopupSurveyInput 
     throw new Error("La fin doit être postérieure à la mise en ligne");
   }
 
-  if (input.questions.length > MAX_SURVEY_QUESTIONS) {
-    throw new Error(
-      `Une enquête peut contenir au plus ${MAX_SURVEY_QUESTIONS} questions`,
-    );
-  }
-
-  const questions = sortSurveyQuestions(
-    input.questions.map((question, index) =>
-      normalizeQuestion(question, `${Date.now()}-${index}`),
-    ),
-  );
-
-  const ids = new Set<string>();
-  for (const question of questions) {
-    if (ids.has(question.id)) {
-      throw new Error("Chaque question doit avoir un identifiant unique");
-    }
-    ids.add(question.id);
-  }
+  const questions = normalizeSurveyQuestions(input.questions);
 
   const active = Boolean(input.active) && questions.length > 0;
 

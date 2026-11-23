@@ -3,8 +3,13 @@ import {
   isPopupSurveyInput,
   normalizeSurveyInput,
   POPUP_SURVEYS_COLLECTION,
+  surveyQuestionsChanged,
 } from "@/lib/popup-survey-input";
-import { surveyDocumentFields } from "@/lib/popup-survey-write";
+import {
+  deletedAggregateFields,
+  retirePopupSurveyCompletions,
+  surveyDocumentFields,
+} from "@/lib/popup-survey-write";
 import type { PopupSurveyStats } from "@/types/popup-survey";
 
 export const runtime = "nodejs";
@@ -39,6 +44,12 @@ function timestampToIso(value: unknown): string | null {
     return Number.isNaN(date.getTime()) ? null : date.toISOString();
   }
   return null;
+}
+
+function readContentRevision(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1
+    ? value
+    : 1;
 }
 
 function readPreservedMeta(data: Record<string, unknown> | undefined) {
@@ -109,25 +120,54 @@ export async function PUT(request: Request, context: RouteContext) {
         return jsonError("Enquête introuvable", 404);
       }
 
-      const preserved = readPreservedMeta(
-        existing.data() as Record<string, unknown> | undefined,
+      const existingData = existing.data() as
+        | Record<string, unknown>
+        | undefined;
+      const preserved = readPreservedMeta(existingData);
+      const questionsChanged = surveyQuestionsChanged(
+        existingData?.questions,
+        normalized.questions,
       );
+      const previousRevision = readContentRevision(
+        existingData?.contentRevision,
+      );
+      const contentRevision = previousRevision + (questionsChanged ? 1 : 0);
+      // A previous save may have published new questions and then failed
+      // before the completion markers were removed. Finish that reset.
+      const resetResponses =
+        questionsChanged || existingData?.completionsStale === true;
+      const answeredRevision = questionsChanged
+        ? previousRevision
+        : Math.max(1, contentRevision - 1);
 
       await ref.set(
         {
           id: surveyId,
           ...surveyDocumentFields(normalized),
+          contentRevision,
+          completionsStale: resetResponses,
+          ...(questionsChanged ? deletedAggregateFields() : {}),
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true },
       );
 
+      if (resetResponses) {
+        await retirePopupSurveyCompletions(
+          getAdminDb(),
+          surveyId,
+          answeredRevision,
+        );
+        await ref.update({ completionsStale: false });
+      }
+
       return NextResponse.json({
         survey: {
           id: surveyId,
           ...normalized,
-          stats: preserved.stats,
-          statsUpdatedAt: preserved.statsUpdatedAt,
+          contentRevision,
+          stats: questionsChanged ? null : preserved.stats,
+          statsUpdatedAt: questionsChanged ? null : preserved.statsUpdatedAt,
           createdAt: preserved.createdAt,
           updatedAt: now,
         },

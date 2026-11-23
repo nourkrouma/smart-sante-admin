@@ -39,8 +39,10 @@ export function normalizePushNotification(
     throw new Error(`Le message ne peut pas dépasser ${MAX_BODY_LENGTH} caractères`);
   }
 
-  if (imageUrl && !isHttpUrl(imageUrl)) {
-    throw new Error("L’URL de l’image est invalide");
+  if (imageUrl && !isProjectStorageImage(imageUrl)) {
+    throw new Error(
+      "L’image doit être une image HTTPS du stockage de ce projet",
+    );
   }
 
   return {
@@ -50,11 +52,34 @@ export function normalizePushNotification(
   };
 }
 
-function isHttpUrl(value: string): boolean {
+function isProjectStorageImage(value: string): boolean {
+  const bucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET?.trim();
+  if (!bucket) return false;
+
+  let url: URL;
   try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
+    url = new URL(value);
   } catch {
     return false;
   }
+
+  if (url.protocol !== "https:") return false;
+  if (url.hostname !== "firebasestorage.googleapis.com") return false;
+
+  let path: string;
+  try {
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    return false;
+  }
+
+  const marker = `/b/${bucket}/o/`;
+  const index = path.indexOf(marker);
+  if (index === -1) return false;
+
+  const objectPath = path.slice(index + marker.length);
+  return (
+    objectPath.startsWith("notifications/") ||
+    objectPath.startsWith("products/")
+  );
 }

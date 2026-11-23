@@ -23,6 +23,11 @@ export type PopupSurvey = {
   endsAt: string | null;
   order: number;
   questions: PopupSurveyQuestion[];
+  /**
+   * Increments only when questions change. Completions for older revisions
+   * are removed so the app shows the survey again.
+   */
+  contentRevision: number;
   stats: PopupSurveyStats | null;
   statsUpdatedAt: string | null;
   createdAt: string | null;

@@ -26,7 +26,7 @@ export async function GET(request: Request) {
 
     if (!token) {
       return NextResponse.json(
-        { ok: false, step: "auth", message: "Non authentifié", hasJson, hasBase64, hasProjectId },
+        { ok: false, step: "auth", message: "Non authentifié" },
         { status: 401 },
       );
     }
@@ -35,14 +35,7 @@ export async function GET(request: Request) {
       const decoded = await getAdminAuth().verifyIdToken(token);
       if (decoded.admin !== true) {
         return NextResponse.json(
-          {
-            ok: false,
-            step: "auth",
-            message: "Accès refusé",
-            hasJson,
-            hasBase64,
-            hasProjectId,
-          },
+          { ok: false, step: "auth", message: "Accès refusé" },
           { status: 403 },
         );
       }
@@ -53,9 +46,6 @@ export async function GET(request: Request) {
           ok: false,
           step: configMessage ? "admin_init" : "auth",
           message: configMessage ?? "Session invalide",
-          hasJson,
-          hasBase64,
-          hasProjectId,
         },
         { status: configMessage ? 500 : 401 },
       );
@@ -114,9 +104,6 @@ export async function GET(request: Request) {
           error instanceof Error
             ? error.message
             : "Impossible de charger firebase-admin",
-        hasJson,
-        hasBase64,
-        hasProjectId,
       },
       { status: 500 },
     );
