@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { Pencil, X } from "lucide-react";
+import { UserPointsHistory } from "@/components/users/user-points-history";
 import { UserSurveyAnswers } from "@/components/users/user-survey-answers";
 import { formatDateTime } from "@/lib/orders";
 import { formatPoints, userDisplayName } from "@/lib/users";
@@ -132,6 +133,8 @@ export function UserDetailPanel({
                     {formatPoints(user.points)}
                   </span>
                 </DetailField>
+
+                <UserPointsHistory userId={user.id} />
               </div>
 
               <div className="mt-6 space-y-3 border-t border-border pt-4">
